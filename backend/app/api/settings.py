@@ -32,6 +32,8 @@ def get_settings():
         high_contrast_mode=bool(row["high_contrast_mode"]),
         demo_mode=bool(row["demo_mode"]),
         menu_timeout_sec=row["menu_timeout_sec"],
+        motion_alert_enabled=bool(row["motion_alert_enabled"]) if "motion_alert_enabled" in row.keys() else True,
+        motion_threshold=float(row["motion_threshold"]) if "motion_threshold" in row.keys() else 42.0,
         updated_at=row["updated_at"]
     )
 
@@ -59,6 +61,8 @@ def update_settings(body: SettingsUpdate):
     hc_mod = int(body.high_contrast_mode) if body.high_contrast_mode is not None else current["high_contrast_mode"]
     dm_mod = int(body.demo_mode) if body.demo_mode is not None else current["demo_mode"]
     mn_to = body.menu_timeout_sec if body.menu_timeout_sec is not None else current["menu_timeout_sec"]
+    mot_en = int(body.motion_alert_enabled) if body.motion_alert_enabled is not None else (current["motion_alert_enabled"] if "motion_alert_enabled" in current.keys() else 1)
+    mot_th = body.motion_threshold if body.motion_threshold is not None else (current["motion_threshold"] if "motion_threshold" in current.keys() else 42.0)
 
     cursor.execute("""
     UPDATE settings SET
@@ -66,18 +70,20 @@ def update_settings(body: SettingsUpdate):
         medium_blink_min_ms = ?, medium_blink_max_ms = ?, long_blink_min_ms = ?,
         debounce_ms = ?, speech_enabled = ?, speech_rate = ?, speech_volume = ?,
         audio_alerts_enabled = ?, emergency_escalation_timeout_sec = ?,
-        high_contrast_mode = ?, demo_mode = ?, menu_timeout_sec = ?, updated_at = ?
+        high_contrast_mode = ?, demo_mode = ?, menu_timeout_sec = ?,
+        motion_alert_enabled = ?, motion_threshold = ?, updated_at = ?
     WHERE id = 1
     """, (
         ear_th, short_min, short_max, med_min, med_max, long_min,
         deb, sp_en, sp_rate, sp_vol, aud_en, esc_to,
-        hc_mod, dm_mod, mn_to, now
+        hc_mod, dm_mod, mn_to, mot_en, mot_th, now
     ))
     conn.commit()
     conn.close()
 
     # Synchronize live services with updated thresholds
     blink_detector.set_ear_threshold(ear_th)
+    blink_detector.set_motion_config(enabled=bool(mot_en), threshold=float(mot_th))
     gesture_classifier.update_thresholds(
         short_min_ms=short_min,
         short_max_ms=short_max,

@@ -3,7 +3,6 @@ import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { DashboardPage } from './pages/DashboardPage';
 import { EyeBlinkAssistantPage } from './pages/EyeBlinkAssistantPage';
-import { SmartRoomPage } from './pages/SmartRoomPage';
 import { CaregiverAlertsPage } from './pages/CaregiverAlertsPage';
 import { ActivityHistoryPage } from './pages/ActivityHistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -21,6 +20,7 @@ export function App() {
   const [demoMode, setDemoMode] = useState<boolean>(false);
   const [earThreshold, setEarThreshold] = useState<number>(0.22);
   const [systemStatus, setSystemStatus] = useState<string>('Operational');
+  const [unconsciousAlertVisible, setUnconsciousAlertVisible] = useState<boolean>(false);
 
   // Register speech subtitle listener
   useEffect(() => {
@@ -53,6 +53,7 @@ export function App() {
           audio.startEmergencySiren();
         } else if (data.emergency_count === 0) {
           audio.stopEmergencySiren();
+          setUnconsciousAlertVisible(false);
         }
       } catch (e) {}
     };
@@ -75,27 +76,56 @@ export function App() {
     }
   }, []);
 
-  // Gesture detected callback
-  const handleGesture = useCallback((gesture: string) => {
-    // Optional toast or feedback
+  const handleWakeAssistant = useCallback(() => {
+    setCurrentTab('assistant');
   }, []);
 
-  // Hook for webcam blink detection
+  const handleUnconsciousMovement = useCallback(() => {
+    setUnconsciousAlertVisible(true);
+    setEmergencyCount(prev => Math.max(1, prev));
+  }, []);
+
+  // Hook for webcam blink & involuntary movement detection
   const {
     isCameraActive,
     cameraError,
+    isStandby,
+    mediaStream,
     telemetry,
     videoRef,
     canvasRef,
     startCamera,
     stopCamera,
+    setStandbyMode,
     simulateGesture
   } = useBlinkDetection({
     onMenuUpdate: setMenuState,
     onActionResult: handleActionResult,
-    onGesture: handleGesture,
+    onWakeAssistant: handleWakeAssistant,
+    onUnconsciousMovement: handleUnconsciousMovement,
     earThreshold: earThreshold
   });
+
+  // Automatically enable Standby Watch on load if browser camera permission was already granted
+  useEffect(() => {
+    let mounted = true;
+    const autoWatchIfPermitted = async () => {
+      try {
+        if (navigator.permissions && navigator.permissions.query) {
+          const perm = await navigator.permissions.query({ name: 'camera' as PermissionName });
+          if (mounted && perm.state === 'granted' && !demoMode) {
+            startCamera(true);
+          }
+        }
+      } catch {
+        // Not supported on some browsers; user can start via button
+      }
+    };
+    autoWatchIfPermitted();
+    return () => {
+      mounted = false;
+    };
+  }, []); // run once on initial mount
 
   const handleSeedDemo = async () => {
     await api.seedDemo();
@@ -124,6 +154,10 @@ export function App() {
 
   return (
     <div className={`flex h-screen w-screen overflow-hidden ${highContrast ? 'high-contrast' : 'bg-slate-50'}`}>
+      {/* Persistent off-screen video & hidden capture canvas (avoid display:none on video so browser keeps decoding frames) */}
+      <video ref={videoRef} playsInline muted className="fixed -left-[9999px] -top-[9999px] w-px h-px opacity-0 pointer-events-none" />
+      <canvas ref={canvasRef} className="hidden" />
+
       {/* Sidebar Navigation */}
       <Sidebar
         currentTab={currentTab}
@@ -155,12 +189,18 @@ export function App() {
             <DashboardPage
               onStartAssistant={() => {
                 setCurrentTab('assistant');
+                setStandbyMode(false);
                 if (!isCameraActive && !demoMode) {
-                  startCamera();
+                  startCamera(false);
                 }
+              }}
+              onStartStandbyWatch={() => {
+                startCamera(true);
+                audio.speak("Standby watch active. Double blink anytime to start assistant.");
               }}
               onNavigateTab={setCurrentTab}
               isCameraActive={isCameraActive}
+              isStandby={isStandby}
             />
           )}
 
@@ -169,19 +209,21 @@ export function App() {
               telemetry={telemetry}
               isCameraActive={isCameraActive}
               cameraError={cameraError}
-              videoRef={videoRef}
-              canvasRef={canvasRef}
+              mediaStream={mediaStream}
+              isStandby={isStandby}
               onStartCamera={startCamera}
               onStopCamera={stopCamera}
+              onSetStandbyMode={setStandbyMode}
               onSimulateGesture={simulateGesture}
               menuState={menuState}
               onMenuStateChange={setMenuState}
               earThreshold={earThreshold}
               onEarThresholdChange={setEarThreshold}
+              unconsciousAlertVisible={unconsciousAlertVisible}
+              onDismissUnconsciousAlert={() => setUnconsciousAlertVisible(false)}
+              onNavigateTab={setCurrentTab}
             />
           )}
-
-          {currentTab === 'smart-room' && <SmartRoomPage />}
 
           {currentTab === 'caregiver' && <CaregiverAlertsPage />}
 

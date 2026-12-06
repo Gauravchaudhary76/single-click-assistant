@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Check, ArrowRight, Eye, ShieldCheck, X, Sparkles, RefreshCw } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Check, Sparkles, X } from 'lucide-react';
 import { api } from '../services/api';
 import { audio } from '../services/audio';
 
@@ -19,61 +19,73 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
   onCalibrationComplete
 }) => {
   const [step, setStep] = useState<number>(1);
-  const [openEyeSamples, setOpenEyeSamples] = useState<number[]>([]);
-  const [closedEyeSamples, setClosedEyeSamples] = useState<number[]>([]);
+  const [openSampleCount, setOpenSampleCount] = useState<number>(0);
+  const [closedSampleCount, setClosedSampleCount] = useState<number>(0);
   const [recording, setRecording] = useState<boolean>(false);
   const [calculatedThreshold, setCalculatedThreshold] = useState<number>(0.22);
   const [countdown, setCountdown] = useState<number>(3);
 
+  // Refs prevent interval reset every frame (75ms) and avoid stale React closures
+  const latestEarRef = useRef<number>(currentAvgEar);
+  const openSamplesRef = useRef<number[]>([]);
+  const closedSamplesRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    latestEarRef.current = currentAvgEar;
+  }, [currentAvgEar]);
+
   useEffect(() => {
     if (!isOpen) {
       setStep(1);
-      setOpenEyeSamples([]);
-      setClosedEyeSamples([]);
+      openSamplesRef.current = [];
+      closedSamplesRef.current = [];
+      setOpenSampleCount(0);
+      setClosedSampleCount(0);
       setRecording(false);
     }
   }, [isOpen]);
 
-  // Record samples in step 2 (open eyes)
+  // Record open-eye samples in Step 2 without resetting interval on every EAR update
   useEffect(() => {
-    let interval: any = null;
-    if (step === 2 && recording) {
-      interval = setInterval(() => {
-        if (currentAvgEar > 0.15) {
-          setOpenEyeSamples(prev => [...prev, currentAvgEar]);
-        }
-      }, 100);
-    }
-    return () => clearInterval(interval);
-  }, [step, recording, currentAvgEar]);
+    if (step !== 2 || !recording) return;
+    const interval = window.setInterval(() => {
+      const ear = latestEarRef.current;
+      if (ear > 0.14) {
+        openSamplesRef.current.push(ear);
+        setOpenSampleCount(openSamplesRef.current.length);
+      }
+    }, 100);
+    return () => window.clearInterval(interval);
+  }, [step, recording]);
 
-  // Record samples in step 3 (natural blinks)
+  // Record blink samples in Step 3 without resetting interval on every EAR update
   useEffect(() => {
-    let interval: any = null;
-    if (step === 3 && recording) {
-      interval = setInterval(() => {
-        if (currentAvgEar > 0.05) {
-          setClosedEyeSamples(prev => [...prev, currentAvgEar]);
-        }
-      }, 100);
-    }
-    return () => clearInterval(interval);
-  }, [step, recording, currentAvgEar]);
+    if (step !== 3 || !recording) return;
+    const interval = window.setInterval(() => {
+      const ear = latestEarRef.current;
+      if (ear > 0.04) {
+        closedSamplesRef.current.push(ear);
+        setClosedSampleCount(closedSamplesRef.current.length);
+      }
+    }, 100);
+    return () => window.clearInterval(interval);
+  }, [step, recording]);
 
   if (!isOpen) return null;
 
   const startOpenEyeCapture = () => {
-    setOpenEyeSamples([]);
+    openSamplesRef.current = [];
+    setOpenSampleCount(0);
     setRecording(true);
     setCountdown(3);
     audio.speak("Look directly at the camera with eyes open naturally.");
 
     let timer = 3;
-    const cd = setInterval(() => {
+    const cd = window.setInterval(() => {
       timer -= 1;
       setCountdown(timer);
       if (timer <= 0) {
-        clearInterval(cd);
+        window.clearInterval(cd);
         setRecording(false);
         setStep(3);
         audio.speak("Baseline captured. Now please blink naturally five times.");
@@ -82,26 +94,34 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
   };
 
   const startBlinkCapture = () => {
-    setClosedEyeSamples([]);
+    closedSamplesRef.current = [];
+    setClosedSampleCount(0);
     setRecording(true);
     setCountdown(5);
 
     let timer = 5;
-    const cd = setInterval(() => {
+    const cd = window.setInterval(() => {
       timer -= 1;
       setCountdown(timer);
       if (timer <= 0) {
-        clearInterval(cd);
+        window.clearInterval(cd);
         setRecording(false);
 
-        // Compute threshold
-        const avgOpen = openEyeSamples.length > 0
-          ? openEyeSamples.reduce((a, b) => a + b, 0) / openEyeSamples.length
+        const openArr = openSamplesRef.current;
+        const closedArr = closedSamplesRef.current;
+
+        const avgOpen = openArr.length > 0
+          ? openArr.reduce((a, b) => a + b, 0) / openArr.length
           : 0.32;
 
-        const minClosed = closedEyeSamples.length > 0
-          ? Math.min(...closedEyeSamples)
-          : 0.14;
+        // Use the lowest 20% quantile of blink samples to capture genuine eye closure depth
+        let minClosed = 0.14;
+        if (closedArr.length > 0) {
+          const sorted = [...closedArr].sort((a, b) => a - b);
+          const count = Math.max(1, Math.floor(sorted.length * 0.2));
+          const lowSlice = sorted.slice(0, count);
+          minClosed = lowSlice.reduce((a, b) => a + b, 0) / lowSlice.length;
+        }
 
         // Optimal threshold midpoint with slight bias towards closed state
         const calculated = Math.round(((avgOpen * 0.45) + (minClosed * 0.55)) * 100) / 100;
@@ -179,7 +199,9 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
               </p>
               <div className="inline-flex items-center space-x-2 mt-2 px-3 py-1 rounded-full text-xs font-semibold bg-white border border-slate-200">
                 <span className={`w-2 h-2 rounded-full ${faceDetected ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                <span>Face Status: {faceDetected ? 'Detected and Centered' : 'Please look towards webcam'}</span>
+                <span>
+                  Face Status: {faceDetected ? `Detected (EAR: ${currentAvgEar.toFixed(3)})` : 'Please look towards webcam'}
+                </span>
               </div>
             </div>
           )}
@@ -191,8 +213,13 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
                 Keep your eyes open naturally while we measure your resting EAR.
               </p>
               {recording ? (
-                <div className="text-brand-600 font-bold text-xl py-2 animate-pulse">
-                  Measuring... {countdown}s
+                <div className="space-y-1 py-1">
+                  <div className="text-brand-600 font-bold text-xl animate-pulse">
+                    Measuring... {countdown}s
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-500">
+                    Samples: {openSampleCount} • Live EAR: {currentAvgEar.toFixed(3)}
+                  </p>
                 </div>
               ) : (
                 <p className="text-xs text-slate-400">Click &quot;Capture Open Eyes&quot; when ready</p>
@@ -207,8 +234,13 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
                 Blink naturally 4 to 5 times to register your eye-closure depth.
               </p>
               {recording ? (
-                <div className="text-brand-600 font-bold text-xl py-2 animate-pulse">
-                  Blink naturally... {countdown}s
+                <div className="space-y-1 py-1">
+                  <div className="text-brand-600 font-bold text-xl animate-pulse">
+                    Blink naturally... {countdown}s
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-500">
+                    Samples: {closedSampleCount} • Live EAR: {currentAvgEar.toFixed(3)}
+                  </p>
                 </div>
               ) : (
                 <p className="text-xs text-slate-400">Click &quot;Start Blink Capture&quot; when ready</p>
@@ -220,7 +252,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
             <div className="space-y-2">
               <h4 className="font-bold text-slate-800 text-sm">Step 4: Calibration Computed</h4>
               <p className="text-xs text-slate-600">
-                Based on your eye geometry samples, here is your customized EAR threshold:
+                Based on {openSampleCount} open &amp; {closedSampleCount} blink samples, here is your custom EAR threshold:
               </p>
               <div className="text-2xl font-mono font-bold text-brand-600 py-1">
                 {calculatedThreshold.toFixed(2)}
@@ -297,7 +329,7 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
               onClick={handleApplyThreshold}
               className="px-5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition shadow-sm"
             >
-              Apply & Save Calibration
+              Apply &amp; Save Calibration
             </button>
           )}
         </div>

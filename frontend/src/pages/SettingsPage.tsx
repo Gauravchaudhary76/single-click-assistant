@@ -266,6 +266,38 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             />
           </div>
 
+          {/* Unconscious Movement Caregiver Alert */}
+          <div className="space-y-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-semibold text-slate-800 text-xs flex items-center gap-1">
+                  <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
+                  Unconscious Movement Caregiver Alert
+                </p>
+                <p className="text-[11px] text-slate-500">Auto-sends emergency alert if sustained involuntary motion occurs</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings?.motion_alert_enabled ?? true}
+                onChange={(e) => handleUpdate({ motion_alert_enabled: e.target.checked })}
+                className="w-5 h-5 rounded text-red-600 focus:ring-red-500 cursor-pointer"
+              />
+            </div>
+            <div className="flex justify-between text-xs text-slate-600">
+              <span>Movement Sensitivity Threshold:</span>
+              <span className="font-mono font-semibold">{Math.round(settings?.motion_threshold ?? 42)}%</span>
+            </div>
+            <input
+              type="range"
+              min="25"
+              max="75"
+              step="1"
+              value={settings?.motion_threshold ?? 42}
+              onChange={(e) => handleUpdate({ motion_threshold: parseFloat(e.target.value) })}
+              className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-red-600"
+            />
+          </div>
+
           {/* Emergency Escalation Timeout */}
           <div className="space-y-2 pt-2 border-t border-slate-100">
             <div className="flex justify-between text-xs font-medium text-slate-700">

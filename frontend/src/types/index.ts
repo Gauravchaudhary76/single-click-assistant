@@ -52,6 +52,8 @@ export interface AppSettings {
   high_contrast_mode: boolean;
   demo_mode: boolean;
   menu_timeout_sec: number;
+  motion_alert_enabled?: boolean;
+  motion_threshold?: number;
   updated_at: string;
 }
 
@@ -109,5 +111,12 @@ export interface BlinkTelemetry {
   gesture_description?: string | null;
   duration_ms?: number;
   current_closure_ms?: number;
+  standby_mode?: boolean;
+  motion_level?: number;
+  motion_status?: string;
+  unconscious_movement_alert?: boolean;
+  ear_baseline?: number;
+  adaptive_threshold?: number;
+  blink_confidence?: number;
   landmarks_preview?: number[][];
 }

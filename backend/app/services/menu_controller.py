@@ -19,26 +19,6 @@ MENU_TREE = [
         "items": [
             {"id": "emergency", "label": "Emergency Assistance", "spoken": "Request Emergency Assistance", "action": "request", "param": "emergency", "category": "EMERGENCY", "is_emergency": True},
         ]
-    },
-    {
-        "id": "cat_entertainment",
-        "title": "Entertainment",
-        "items": [
-            {"id": "music_play", "label": "Play Music", "spoken": "Play Music", "action": "music", "param": "play", "category": "ENTERTAINMENT"},
-            {"id": "music_pause", "label": "Pause Music", "spoken": "Pause Music", "action": "music", "param": "pause", "category": "ENTERTAINMENT"},
-            {"id": "music_resume", "label": "Resume Music", "spoken": "Resume Music", "action": "music", "param": "resume", "category": "ENTERTAINMENT"},
-            {"id": "music_stop", "label": "Stop Music", "spoken": "Stop Music", "action": "music", "param": "stop", "category": "ENTERTAINMENT"},
-        ]
-    },
-    {
-        "id": "cat_room",
-        "title": "Smart Room",
-        "items": [
-            {"id": "light_on", "label": "Turn Light On", "spoken": "Turn Light On", "action": "room", "param": "light_on", "category": "SMART ROOM"},
-            {"id": "light_off", "label": "Turn Light Off", "spoken": "Turn Light Off", "action": "room", "param": "light_off", "category": "SMART ROOM"},
-            {"id": "fan_increase", "label": "Increase Fan Speed", "spoken": "Increase Fan Speed", "action": "room", "param": "fan_up", "category": "SMART ROOM"},
-            {"id": "fan_decrease", "label": "Decrease Fan Speed", "spoken": "Decrease Fan Speed", "action": "room", "param": "fan_down", "category": "SMART ROOM"},
-        ]
     }
 ]
 

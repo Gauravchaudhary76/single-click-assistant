@@ -20,8 +20,8 @@ class Settings(BaseModel):
     DEFAULT_SHORT_BLINK_MIN_MS: int = 150
     DEFAULT_SHORT_BLINK_MAX_MS: int = 650
     DEFAULT_MEDIUM_BLINK_MIN_MS: int = 700
-    DEFAULT_MEDIUM_BLINK_MAX_MS: int = 1800
-    DEFAULT_LONG_BLINK_MIN_MS: int = 2000
+    DEFAULT_MEDIUM_BLINK_MAX_MS: int = 2200
+    DEFAULT_LONG_BLINK_MIN_MS: int = 3000
     DEFAULT_DEBOUNCE_MS: int = 400
     
     # Caregiver Escalation Default (seconds)

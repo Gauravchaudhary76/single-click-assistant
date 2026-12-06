@@ -65,6 +65,8 @@ class SettingsResponse(BaseModel):
     high_contrast_mode: bool
     demo_mode: bool
     menu_timeout_sec: int
+    motion_alert_enabled: bool = True
+    motion_threshold: float = 42.0
     updated_at: str
 
 class SettingsUpdate(BaseModel):
@@ -83,6 +85,8 @@ class SettingsUpdate(BaseModel):
     high_contrast_mode: Optional[bool] = None
     demo_mode: Optional[bool] = None
     menu_timeout_sec: Optional[int] = None
+    motion_alert_enabled: Optional[bool] = None
+    motion_threshold: Optional[float] = None
 
 class DashboardStatsResponse(BaseModel):
     system_status: str
@@ -108,11 +112,21 @@ class FrameProcessResponse(BaseModel):
     avg_ear: float
     eye_status: str  # "Eyes Open", "Eyes Closed", "Blink Detected"
     blink_count: int
-    gesture_detected: Optional[str] = None # "NEXT", "SELECT", "CANCEL", None
+    gesture_detected: Optional[str] = None # "NEXT", "PREV", "SELECT", "CANCEL", "START_ASSISTANT", None
     gesture_description: Optional[str] = None
     duration_ms: Optional[float] = None
     current_closure_ms: Optional[float] = 0.0
+    standby_mode: bool = False
+    motion_level: float = 0.0
+    motion_status: str = "Calm"
+    unconscious_movement_alert: bool = False
+    ear_baseline: float = 0.30
+    adaptive_threshold: float = 0.22
+    blink_confidence: float = 0.0
     landmarks_preview: Optional[List[List[float]]] = None
 
 class SimulateGestureRequest(BaseModel):
-    gesture: str  # "NEXT", "SELECT", "CANCEL", "EMERGENCY"
+    gesture: str  # "NEXT", "PREV", "SELECT", "CANCEL", "EMERGENCY", "START_ASSISTANT", "UNCONSCIOUS_MOVEMENT"
+
+class StandbyUpdateRequest(BaseModel):
+    standby: bool

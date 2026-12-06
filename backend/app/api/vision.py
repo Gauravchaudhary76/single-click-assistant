@@ -2,9 +2,10 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
 from typing import Dict, Any, List
 import json
 import asyncio
-from app.models.schemas import FrameProcessRequest, FrameProcessResponse, SimulateGestureRequest, RequestCreate
+from app.models.schemas import FrameProcessRequest, FrameProcessResponse, SimulateGestureRequest, StandbyUpdateRequest, RequestCreate
 from app.services.blink_detection import blink_detector
 from app.services.gesture_classifier import gesture_classifier
+from app.services.motion_detector import motion_detector
 from app.services.menu_controller import menu_controller
 from app.services.alert_service import alert_service
 from app.services.room_simulator import room_simulator
@@ -75,12 +76,34 @@ def execute_menu_action(item: dict) -> Dict[str, Any]:
 @router.get("/status")
 def get_vision_status():
     return {
-        "engine": "MediaPipe FaceLandmarker" if blink_detector.is_initialized else "OpenCV Cascade Fallback",
+        "engine": "MediaPipe FaceLandmarker (3D Modified EAR + 1€ Filter + Blendshape Fusion)" if blink_detector.is_initialized else "OpenCV Cascade Fallback",
         "model_loaded": blink_detector.is_initialized,
         "ear_threshold": blink_detector.ear_threshold,
+        "adaptive_threshold": blink_detector.adaptive_threshold,
+        "ear_baseline": blink_detector.learned_open_baseline,
+        "blink_confidence": blink_detector.last_blink_confidence,
         "blink_count": gesture_classifier.blink_count,
         "last_gesture": gesture_classifier.last_gesture,
-        "fsm_state": gesture_classifier.state
+        "fsm_state": gesture_classifier.state,
+        "standby_mode": gesture_classifier.standby_mode,
+        "motion_monitoring_enabled": motion_detector.enabled,
+        "motion_threshold": motion_detector.motion_threshold,
+        "research_algorithms": [
+            "3D Modified 3-Chord EAR (Soukupova & Cech 2016; Dewi et al., PeerJ CS 2022)",
+            "Adaptive 1€ (One Euro) Low-Pass Filter (Casiez et al., CHI 2012)",
+            "Per-User Adaptive Open-Eye Baseline + Schmitt Trigger Dual Hysteresis",
+            "Multi-Cue Geometric + Neural Blendshape + Downward-Gaze Fusion",
+        ],
+    }
+
+@router.post("/standby")
+def set_standby_mode(payload: StandbyUpdateRequest):
+    gesture_classifier.set_standby(payload.standby)
+    mode_label = "Standby (Double-Blink to Start)" if payload.standby else "Active Navigation"
+    log_event("system_event", f"Assistant mode changed to {mode_label}", "INFO", "INFO")
+    return {
+        "standby_mode": gesture_classifier.standby_mode,
+        "menu_state": menu_controller.get_state(),
     }
 
 @router.get("/menu")
@@ -91,11 +114,24 @@ def get_menu_state():
 async def process_frame(payload: FrameProcessRequest):
     result = blink_detector.process_frame_data(payload.image_base64)
     gesture = result.get("gesture_detected")
+    motion_alert = bool(result.get("unconscious_movement_alert"))
 
     action_result = None
     menu_state = menu_controller.get_state()
 
-    if gesture == "NEXT":
+    if gesture == "START_ASSISTANT":
+        menu_state = menu_controller.set_index(0)
+        action_result = {
+            "type": "assistant_started",
+            "speech": "Welcome to Single-Click Assistant. Eye-blink navigation is now active."
+        }
+        log_event(
+            event_type="system_event",
+            description="Patient activated assistant via Double-Blink Start gesture",
+            priority="INFO",
+            status="SUCCESS"
+        )
+    elif gesture == "NEXT":
         menu_state = menu_controller.navigate_next()
         action_result = {
             "type": "navigation",
@@ -103,7 +139,19 @@ async def process_frame(payload: FrameProcessRequest):
         }
         log_event(
             event_type="menu_navigation",
-            description=f"Menu Highlight: {menu_state['current_item']['label']}",
+            description=f"Menu Highlight (Down): {menu_state['current_item']['label']}",
+            priority="INFO",
+            status="INFO"
+        )
+    elif gesture == "PREV":
+        menu_state = menu_controller.navigate_prev()
+        action_result = {
+            "type": "navigation",
+            "speech": menu_state["current_item"].get("spoken") or menu_state["current_item"].get("label")
+        }
+        log_event(
+            event_type="menu_navigation",
+            description=f"Menu Highlight (Up): {menu_state['current_item']['label']}",
             priority="INFO",
             status="INFO"
         )
@@ -136,6 +184,24 @@ async def process_frame(payload: FrameProcessRequest):
             status="WARNING"
         )
 
+    # Automatic Emergency Dispatch if unconscious/involuntary movement is detected
+    if motion_alert:
+        req = alert_service.create_request(RequestCreate(
+            type="unconscious_movement",
+            title="EMERGENCY: Unconscious / Involuntary Patient Movement Detected!",
+            priority="HIGH"
+        ))
+        action_result = {
+            "type": "unconscious_movement_emergency",
+            "request": req.model_dump(),
+            "speech": "Emergency alert sent to caregiver! Unconscious patient movement detected."
+        }
+        asyncio.create_task(ws_manager.broadcast({
+            "event": "unconscious_movement",
+            "request": req.model_dump(),
+            "action_result": action_result
+        }))
+
     response_payload = {
         **result,
         "menu_state": menu_state,
@@ -155,11 +221,39 @@ async def process_frame(payload: FrameProcessRequest):
 
 @router.post("/simulate-gesture")
 async def simulate_gesture(payload: SimulateGestureRequest):
-    """Allows manual demonstration of gestures (NEXT, SELECT, CANCEL, EMERGENCY)"""
+    """Allows manual demonstration of gestures (NEXT, PREV, SELECT, CANCEL, EMERGENCY, START_ASSISTANT, STANDBY, UNCONSCIOUS_MOVEMENT)"""
     gesture = payload.gesture.upper().strip()
     action_result = None
 
-    if gesture == "EMERGENCY":
+    if gesture == "START_ASSISTANT":
+        gesture_classifier.set_standby(False)
+        menu_state = menu_controller.set_index(0)
+        action_result = {
+            "type": "assistant_started",
+            "speech": "Welcome to Single-Click Assistant. Eye-blink navigation is now active."
+        }
+        log_event("system_event", "Simulated Double-Blink Start activated assistant", "INFO", "SUCCESS")
+    elif gesture == "STANDBY":
+        gesture_classifier.set_standby(True)
+        menu_state = menu_controller.get_state()
+        action_result = {
+            "type": "standby_enabled",
+            "speech": "Assistant is now in standby mode. Double blink to start."
+        }
+        log_event("system_event", "Assistant placed in patient standby mode", "INFO", "INFO")
+    elif gesture == "UNCONSCIOUS_MOVEMENT":
+        req = alert_service.create_request(RequestCreate(
+            type="unconscious_movement",
+            title="EMERGENCY: Unconscious / Involuntary Patient Movement Detected!",
+            priority="HIGH"
+        ))
+        action_result = {
+            "type": "unconscious_movement_emergency",
+            "request": req.model_dump(),
+            "speech": "Emergency alert sent to caregiver! Unconscious patient movement detected."
+        }
+        menu_state = menu_controller.get_state()
+    elif gesture == "EMERGENCY":
         req = alert_service.create_request(RequestCreate(type="emergency"))
         action_result = {
             "type": "request_created",
@@ -174,7 +268,15 @@ async def simulate_gesture(payload: SimulateGestureRequest):
             "type": "navigation",
             "speech": current_item.get("spoken") or current_item.get("label")
         }
-        log_event("gesture_classified", f"Manual Simulation: Next Menu Item ({current_item['label']})", "INFO", "INFO")
+        log_event("gesture_classified", f"Manual Simulation: Scroll Down ({current_item['label']})", "INFO", "INFO")
+    elif gesture == "PREV":
+        menu_state = menu_controller.navigate_prev()
+        current_item = menu_state["current_item"]
+        action_result = {
+            "type": "navigation",
+            "speech": current_item.get("spoken") or current_item.get("label")
+        }
+        log_event("gesture_classified", f"Manual Simulation: Scroll Up ({current_item['label']})", "INFO", "INFO")
     elif gesture.startswith("SET_INDEX:"):
         try:
             target_idx = int(gesture.split(":", 1)[1])

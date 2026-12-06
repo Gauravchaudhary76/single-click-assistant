@@ -1,5 +1,5 @@
 import time
-from typing import Optional, Tuple, Dict, Any
+from typing import Optional, Tuple, List
 
 class EyeBlinkStateMachine:
     """
@@ -8,6 +8,14 @@ class EyeBlinkStateMachine:
       - IDLE (Eyes open, waiting)
       - CLOSURE_ACTIVE (Eyes currently closed, tracking duration)
       - COOLDOWN (Neutral refractory period preventing duplicate triggers)
+
+    Modes:
+      - standby_mode = True: Single blinks are safely ignored; only a distinct Double Blink
+        (2 intentional quick blinks within 1.5s) wakes the assistant ("START_ASSISTANT").
+      - standby_mode = False (Slide Control Logic):
+          * Short blink  (150-650ms)   -> "NEXT"   (Move to next menu item)
+          * Medium blink (651-2200ms)  -> "SELECT" (Select the item)
+          * Long blink   (3000ms / 3s) -> "CANCEL" (Go back / cancel)
     """
 
     def __init__(
@@ -15,9 +23,10 @@ class EyeBlinkStateMachine:
         short_min_ms: int = 150,
         short_max_ms: int = 650,
         medium_min_ms: int = 700,
-        medium_max_ms: int = 1800,
-        long_min_ms: int = 2000,
-        debounce_ms: int = 400
+        medium_max_ms: int = 2200,
+        long_min_ms: int = 3000,
+        debounce_ms: int = 400,
+        standby_mode: bool = False,
     ):
         self.short_min_ms = short_min_ms
         self.short_max_ms = short_max_ms
@@ -25,6 +34,7 @@ class EyeBlinkStateMachine:
         self.medium_max_ms = medium_max_ms
         self.long_min_ms = long_min_ms
         self.debounce_ms = debounce_ms
+        self.standby_mode = standby_mode
 
         self.state = "IDLE"
         self.closed_start_time: Optional[float] = None
@@ -33,6 +43,14 @@ class EyeBlinkStateMachine:
         self.last_gesture: Optional[str] = None
         self.last_gesture_duration_ms: float = 0.0
         self.current_closure_ms: float = 0.0
+        self.wake_blink_times: List[float] = []
+
+    def set_standby(self, standby: bool):
+        self.standby_mode = bool(standby)
+        self.wake_blink_times.clear()
+        self.current_closure_ms = 0.0
+        self.closed_start_time = None
+        self.state = "IDLE"
 
     def update_thresholds(
         self,
@@ -54,7 +72,7 @@ class EyeBlinkStateMachine:
         """
         Processes instantaneous eye state.
         Returns: (eye_status, gesture_detected, closure_duration_ms)
-        gesture_detected can be "NEXT", "SELECT", "CANCEL", or None.
+        gesture_detected can be "NEXT", "SELECT", "CANCEL", "START_ASSISTANT", or None.
         """
         now = timestamp if timestamp is not None else time.time()
         gesture = None
@@ -85,10 +103,10 @@ class EyeBlinkStateMachine:
 
             current_duration_ms = (now - self.closed_start_time) * 1000.0
 
-            # Early trigger for long closure (cancel/back) once threshold is crossed
+            # Early trigger for long blink (3s: Go back / cancel) once threshold is crossed
             if eyes_closed:
                 self.current_closure_ms = current_duration_ms
-                if current_duration_ms >= self.long_min_ms:
+                if not self.standby_mode and current_duration_ms >= self.long_min_ms:
                     self.blink_count += 1
                     gesture = "CANCEL"
                     duration_ms = current_duration_ms
@@ -107,17 +125,40 @@ class EyeBlinkStateMachine:
                 self.current_closure_ms = 0.0
                 self.blink_count += 1
 
-                # Classify duration eliminating dead-zone between short and medium
+                # STANDBY MODE: Require a deliberate Double Blink within 1.5s to wake/start assistant
+                if self.standby_mode:
+                    wake_min_ms = min(self.short_min_ms, 100)
+                    if wake_min_ms <= duration_ms <= self.short_max_ms:
+                        self.wake_blink_times = [t for t in self.wake_blink_times if (now - t) <= 1.5]
+                        if not self.wake_blink_times or (now - self.wake_blink_times[-1]) >= 0.08:
+                            self.wake_blink_times.append(now)
+
+                        if len(self.wake_blink_times) >= 2:
+                            self.wake_blink_times.clear()
+                            self.standby_mode = False
+                            gesture = "START_ASSISTANT"
+                            self.last_gesture = gesture
+                            self.last_gesture_duration_ms = duration_ms
+                            self.last_trigger_time = now
+                            self.state = "COOLDOWN"
+                            return "Blink Detected", gesture, duration_ms
+                    else:
+                        self.wake_blink_times.clear()
+
+                    self.state = "IDLE"
+                    return "Eyes Open", None, duration_ms
+
+                # ACTIVE MODE: Short blink -> NEXT, Medium blink -> SELECT, Long blink (3s) -> CANCEL
                 effective_med_min = min(self.medium_min_ms, self.short_max_ms + 1)
+
                 if self.short_min_ms <= duration_ms <= self.short_max_ms:
                     gesture = "NEXT"
                 elif effective_med_min <= duration_ms <= self.medium_max_ms:
                     gesture = "SELECT"
-                elif duration_ms > self.medium_max_ms:
-                    # Ambiguous duration between medium_max and long_min: treat safely as None
-                    gesture = None
+                elif duration_ms >= self.long_min_ms:
+                    gesture = "CANCEL"
                 else:
-                    # Very brief natural twitch / flutter (< short_min_ms): ignore
+                    # Brief natural twitch (< short_min_ms) or safety buffer before 3s long blink
                     gesture = None
 
                 if gesture:
@@ -131,5 +172,6 @@ class EyeBlinkStateMachine:
                 return "Blink Detected" if gesture else "Eyes Open", gesture, duration_ms
 
         return status, None, 0.0
+
 
 gesture_classifier = EyeBlinkStateMachine()

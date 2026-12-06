@@ -1,9 +1,15 @@
+import sys
+from pathlib import Path
+
+BACKEND_DIR = str(Path(__file__).resolve().parent.parent)
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from app.core.config import settings
 from app.database.database import init_db, get_db
@@ -22,6 +28,11 @@ def sync_settings_from_db():
         conn.close()
         if row:
             blink_detector.set_ear_threshold(row["ear_threshold"])
+            if "motion_alert_enabled" in row.keys() and "motion_threshold" in row.keys():
+                blink_detector.set_motion_config(
+                    enabled=bool(row["motion_alert_enabled"]),
+                    threshold=float(row["motion_threshold"]),
+                )
             gesture_classifier.update_thresholds(
                 short_min_ms=row["short_blink_min_ms"],
                 short_max_ms=row["short_blink_max_ms"],

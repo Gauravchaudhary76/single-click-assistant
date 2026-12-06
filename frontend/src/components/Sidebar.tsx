@@ -2,7 +2,6 @@ import React from 'react';
 import {
   LayoutDashboard,
   Eye,
-  Home,
   Bell,
   History,
   Settings,
@@ -35,7 +34,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'assistant', label: 'Eye-Blink Assistant', icon: Eye, badge: isCameraActive ? 'LIVE' : undefined },
-    { id: 'smart-room', label: 'Smart Room', icon: Home },
     {
       id: 'caregiver',
       label: 'Caregiver Alerts',
@@ -151,9 +149,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Engineering project attribution */}
-        <div className="pt-2 text-center text-[10px] text-slate-400 border-t border-slate-800/60">
-          <p className="font-semibold text-slate-300">NIT Manipur • ECE Dept</p>
-          <p className="text-[9px] text-slate-400">B.Tech Project 2026-27</p>
+        <div className="pt-2 text-center text-[10px] text-slate-400 border-t border-slate-800/60 space-y-0.5">
+          <p className="font-semibold text-slate-200">NIT Manipur • ECE Group</p>
+          <p className="text-[9px] text-slate-400">Gaurav • Rahul • Dilkhush (2026-27)</p>
         </div>
       </div>
     </aside>

@@ -11,6 +11,7 @@ PRIORITY_MAP = {
     "pain": "MEDIUM",
     "washroom": "MEDIUM",
     "emergency": "HIGH",
+    "unconscious_movement": "HIGH",
 }
 
 TITLE_MAP = {
@@ -20,6 +21,7 @@ TITLE_MAP = {
     "washroom": "Washroom Assistance",
     "help": "General Assistance Needed",
     "emergency": "EMERGENCY ASSISTANCE REQUESTED",
+    "unconscious_movement": "EMERGENCY: Unconscious Patient Movement Detected!",
 }
 
 class AlertService:

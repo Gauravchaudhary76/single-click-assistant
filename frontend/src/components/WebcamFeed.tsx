@@ -1,29 +1,44 @@
 import React, { useEffect, useRef } from 'react';
-import { Camera, CameraOff, AlertCircle, Eye, Activity, Clock, RefreshCw } from 'lucide-react';
+import { Camera, CameraOff, AlertCircle, Eye, Activity, Clock, ShieldAlert } from 'lucide-react';
 import { BlinkTelemetry } from '../types';
 
 interface WebcamFeedProps {
   isCameraActive: boolean;
   cameraError: string | null;
   telemetry: BlinkTelemetry;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  mediaStream: MediaStream | null;
   onStartCamera: () => void;
   onStopCamera: () => void;
   earThreshold: number;
+  isStandby?: boolean;
 }
 
 export const WebcamFeed: React.FC<WebcamFeedProps> = ({
   isCameraActive,
   cameraError,
   telemetry,
-  videoRef,
-  canvasRef,
+  mediaStream,
   onStartCamera,
   onStopCamera,
-  earThreshold
+  earThreshold,
+  isStandby = false
 }) => {
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Attach shared live MediaStream to preview video whenever tab/camera updates
+  useEffect(() => {
+    const vid = previewVideoRef.current;
+    if (!vid) return;
+    if (isCameraActive && mediaStream) {
+      if (vid.srcObject !== mediaStream) {
+        vid.srcObject = mediaStream;
+      }
+      vid.play().catch(() => {});
+    } else {
+      vid.srcObject = null;
+    }
+  }, [isCameraActive, mediaStream]);
 
   // Draw connected eye-contour polygons and landmark points on top of webcam feed
   useEffect(() => {
@@ -53,7 +68,6 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
-        // Draw landmark dots
         ctx.fillStyle = '#0ea5e9';
         eye.forEach(([x, y]) => {
           ctx.beginPath();
@@ -71,10 +85,18 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
     }
   }, [telemetry.landmarks_preview]);
 
+  const activeThreshold = telemetry.adaptive_threshold ?? earThreshold;
   const earPercent = Math.min(100, Math.max(0, (telemetry.avg_ear / 0.40) * 100));
-  const thresholdPercent = Math.min(100, Math.max(0, (earThreshold / 0.40) * 100));
+  const thresholdPercent = Math.min(100, Math.max(0, (activeThreshold / 0.40) * 100));
   const closureMs = telemetry.current_closure_ms || 0;
-  const closurePercent = Math.min(100, Math.max(0, (closureMs / 2400) * 100));
+  const maxGaugeMs = 3200;
+  const closurePercent = Math.min(100, Math.max(0, (closureMs / maxGaugeMs) * 100));
+  const confidencePct = Math.round((telemetry.blink_confidence ?? 0) * 100);
+  const earBaseline = telemetry.ear_baseline ?? 0.30;
+
+  const motionLevel = Math.min(100, Math.max(0, telemetry.motion_level || 0));
+  const motionStatus = telemetry.motion_status || 'Calm';
+  const isCriticalMotion = motionStatus === 'UNCONSCIOUS MOVEMENT' || telemetry.unconscious_movement_alert;
 
   let eyeStatusColor = 'bg-slate-100 text-slate-700';
   if (telemetry.eye_status === 'Eyes Open') {
@@ -86,20 +108,20 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col space-y-3.5">
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 flex flex-col space-y-2.5">
       {/* Header Bar */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <Camera className="w-5 h-5 text-slate-700" />
-          <h2 className="font-bold text-sm text-slate-800">Real-Time Webcam Eye Tracking</h2>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center space-x-2 min-w-0">
+          <Camera className="w-4 h-4 text-slate-700 flex-shrink-0" />
+          <h2 className="font-bold text-xs text-slate-800 truncate">Webcam Eye & Motion Monitor</h2>
         </div>
-        <div className="flex items-center space-x-2">
-          <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${eyeStatusColor}`}>
+        <div className="flex items-center space-x-1.5 flex-shrink-0">
+          <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold border ${eyeStatusColor}`}>
             {telemetry.eye_status}
           </span>
           <button
             onClick={isCameraActive ? onStopCamera : onStartCamera}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center space-x-1 transition shadow-sm ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center space-x-1 transition shadow-sm ${
               isCameraActive
                 ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
                 : 'bg-brand-600 text-white hover:bg-brand-700'
@@ -107,13 +129,13 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
           >
             {isCameraActive ? (
               <>
-                <CameraOff className="w-3.5 h-3.5 mr-1" />
-                <span>Stop Camera</span>
+                <CameraOff className="w-3 h-3 mr-0.5" />
+                <span>Stop</span>
               </>
             ) : (
               <>
-                <Camera className="w-3.5 h-3.5 mr-1" />
-                <span>Start Camera</span>
+                <Camera className="w-3 h-3 mr-0.5" />
+                <span>Start</span>
               </>
             )}
           </button>
@@ -121,19 +143,14 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
       </div>
 
       {/* Video Viewport Area */}
-      <div className="relative aspect-video bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner">
-        {/* Hidden video element used for streaming */}
+      <div className="relative h-44 bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner">
         <video
-          ref={videoRef}
+          ref={previewVideoRef}
           playsInline
           muted
           className={`w-full h-full object-cover transform -scale-x-100 ${isCameraActive ? 'block' : 'hidden'}`}
         />
 
-        {/* Hidden capture canvas */}
-        <canvas ref={canvasRef} className="hidden" />
-
-        {/* Landmark tracking overlay canvas */}
         {isCameraActive && (
           <canvas
             ref={overlayCanvasRef}
@@ -143,7 +160,6 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
           />
         )}
 
-        {/* Inactive or Error State */}
         {!isCameraActive && (
           <div className="text-center p-6 space-y-2">
             <div className="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center mx-auto text-slate-400">
@@ -151,23 +167,31 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
             </div>
             <p className="text-sm font-medium text-slate-300">Webcam Inactive</p>
             <p className="text-xs text-slate-400 max-w-xs">
-              Click &quot;Start Camera&quot; to begin eye-blink detection, or use Manual Simulation mode.
+              Click &quot;Start&quot; to begin eye-blink & involuntary movement detection, or use Manual Simulation below.
             </p>
           </div>
         )}
 
-        {/* Live Tracking Crosshairs & Diagnostic Badge */}
+        {/* Standby Overlay Indicator */}
+        {isCameraActive && (isStandby || telemetry.standby_mode) && (
+          <div className="absolute top-2 left-2 bg-amber-500/90 text-white text-[10px] font-extrabold px-2.5 py-1 rounded-md shadow flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+            <span>STANDBY: DOUBLE-BLINK TO START</span>
+          </div>
+        )}
+
+        {/* Diagnostic Badge */}
         {isCameraActive && (
-          <div className="absolute bottom-2 left-2 bg-slate-950/70 backdrop-blur-sm text-[11px] text-white px-2.5 py-1 rounded-md border border-slate-700/60 font-mono space-x-2">
+          <div className="absolute bottom-2 left-2 bg-slate-950/75 backdrop-blur-sm text-[11px] text-white px-2.5 py-1 rounded-md border border-slate-700/60 font-mono space-x-2">
             <span>Face: {telemetry.face_detected ? 'Locked' : 'Searching...'}</span>
             <span>•</span>
             <span>EAR: {telemetry.avg_ear.toFixed(3)}</span>
           </div>
         )}
 
-        {/* Blink Counter in corner */}
+        {/* Blink Counter */}
         {isCameraActive && (
-          <div className="absolute top-2 right-2 bg-slate-950/70 backdrop-blur-sm text-xs text-white px-2.5 py-1 rounded-md border border-slate-700/60 font-semibold flex items-center space-x-1">
+          <div className="absolute top-2 right-2 bg-slate-950/75 backdrop-blur-sm text-xs text-white px-2.5 py-1 rounded-md border border-slate-700/60 font-semibold flex items-center space-x-1">
             <Eye className="w-3.5 h-3.5 text-brand-400" />
             <span>Blinks: {telemetry.blink_count}</span>
           </div>
@@ -185,44 +209,40 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
         </div>
       )}
 
-      {/* EAR (Eye Aspect Ratio) Live Meter */}
+      {/* EAR Live Meter */}
       <div className="space-y-1.5 pt-1">
         <div className="flex justify-between items-center text-xs">
           <span className="font-semibold text-slate-700 flex items-center gap-1">
             <Activity className="w-3.5 h-3.5 text-brand-600" />
-            Eye Aspect Ratio (EAR) Gauge
+            3D Modified EAR &amp; Adaptive Baseline
           </span>
           <span className="font-mono text-slate-600">
-            {telemetry.avg_ear.toFixed(3)} <span className="text-slate-400">(Threshold: {earThreshold.toFixed(2)})</span>
+            {telemetry.avg_ear.toFixed(3)} <span className="text-slate-400">(Adap: {activeThreshold.toFixed(2)})</span>
           </span>
         </div>
 
-        {/* Progress Bar with Threshold Marker */}
-        <div className="relative w-full h-3 bg-slate-200 rounded-full overflow-hidden">
+        <div className="relative w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
           <div
             className={`h-full transition-all duration-75 ${
-              telemetry.avg_ear < earThreshold
-                ? 'bg-amber-500'
-                : 'bg-emerald-500'
+              telemetry.avg_ear < activeThreshold ? 'bg-amber-500' : 'bg-emerald-500'
             }`}
             style={{ width: `${earPercent}%` }}
           />
-          {/* Threshold indicator line */}
           <div
             className="absolute top-0 bottom-0 w-0.5 bg-red-600 z-10"
             style={{ left: `${thresholdPercent}%` }}
-            title={`Threshold: ${earThreshold}`}
+            title={`Adaptive Threshold: ${activeThreshold}`}
           />
         </div>
-        <div className="flex justify-between text-[10px] text-slate-400">
-          <span>0.00 (Closed)</span>
-          <span className="text-red-600 font-semibold">▲ Threshold ({earThreshold.toFixed(2)})</span>
-          <span>0.40 (Wide Open)</span>
+
+        <div className="flex justify-between items-center text-[10px] text-slate-500 font-mono">
+          <span>Open Baseline: {earBaseline.toFixed(2)}</span>
+          <span className="text-brand-700 font-semibold">1€ Filtered • Closure Conf: {confidencePct}%</span>
         </div>
       </div>
 
-      {/* Eye Closure Hold Timer Live Progress Bar */}
-      <div className="space-y-1.5 pt-1 border-t border-slate-100">
+      {/* Eye Closure Hold Timer (Short / Medium / Long 3s) */}
+      <div className="space-y-1.5 pt-2 border-t border-slate-100">
         <div className="flex justify-between items-center text-xs">
           <span className="font-semibold text-slate-700 flex items-center gap-1">
             <Clock className="w-3.5 h-3.5 text-brand-600" />
@@ -231,47 +251,79 @@ export const WebcamFeed: React.FC<WebcamFeedProps> = ({
           <span className="font-mono text-xs font-bold text-slate-700">
             {closureMs.toFixed(0)} ms
             {closureMs >= 150 && closureMs <= 650 && (
-              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">NEXT</span>
+              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">SHORT → NEXT</span>
             )}
-            {closureMs > 650 && closureMs <= 1800 && (
-              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">SELECT</span>
+            {closureMs > 650 && closureMs <= 2200 && (
+              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">MEDIUM → SELECT</span>
             )}
-            {closureMs > 1800 && (
-              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-semibold">CANCEL</span>
+            {closureMs >= 3000 && (
+              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-semibold">LONG (3s) → CANCEL</span>
             )}
           </span>
         </div>
 
-        {/* Multi-zone progress bar */}
         <div className="relative w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-          {/* Background zone indicators */}
-          <div className="absolute inset-0 flex pointer-events-none opacity-40">
-            <div style={{ width: `${(150 / 2400) * 100}%` }} className="bg-slate-200" title="Debounce / Natural" />
-            <div style={{ width: `${((650 - 150) / 2400) * 100}%` }} className="bg-sky-200" title="NEXT Zone (150-650ms)" />
-            <div style={{ width: `${((1800 - 650) / 2400) * 100}%` }} className="bg-emerald-200" title="SELECT Zone (650-1800ms)" />
-            <div style={{ width: `${((2400 - 1800) / 2400) * 100}%` }} className="bg-rose-200" title="CANCEL Zone (>1900ms)" />
+          <div className="absolute inset-0 flex pointer-events-none opacity-45">
+            <div style={{ width: `${(150 / maxGaugeMs) * 100}%` }} className="bg-slate-200" />
+            <div style={{ width: `${((650 - 150) / maxGaugeMs) * 100}%` }} className="bg-sky-200" title="Short Blink: Next Item (150-650ms)" />
+            <div style={{ width: `${((2200 - 650) / maxGaugeMs) * 100}%` }} className="bg-emerald-200" title="Medium Blink: Select (650-2200ms)" />
+            <div style={{ width: `${((3000 - 2200) / maxGaugeMs) * 100}%` }} className="bg-slate-200" title="Buffer before 3s Cancel" />
+            <div style={{ width: `${((maxGaugeMs - 3000) / maxGaugeMs) * 100}%` }} className="bg-rose-200" title="Long Blink (3s): Go Back / Cancel" />
           </div>
 
-          {/* Active progress fill */}
           <div
             className={`h-full transition-all duration-75 relative z-10 ${
               closureMs < 150
                 ? 'bg-slate-400'
                 : closureMs <= 650
                 ? 'bg-sky-500'
-                : closureMs <= 1800
+                : closureMs <= 2200
                 ? 'bg-emerald-500'
+                : closureMs < 3000
+                ? 'bg-amber-500'
                 : 'bg-rose-500'
             }`}
             style={{ width: `${closurePercent}%` }}
           />
         </div>
 
-        <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-          <span>0ms</span>
-          <span className="text-sky-600 font-semibold">NEXT (150-650ms)</span>
-          <span className="text-emerald-600 font-semibold">SELECT (650-1800ms)</span>
-          <span className="text-rose-600 font-semibold">CANCEL (&gt;1900ms)</span>
+        <div className="grid grid-cols-3 text-[9px] text-slate-500 font-mono text-center">
+          <span className="text-sky-700 font-semibold">Short: Next</span>
+          <span className="text-emerald-700 font-semibold">Medium: Select</span>
+          <span className="text-rose-700 font-semibold">Long (3s): Cancel</span>
+        </div>
+      </div>
+
+      {/* Patient Involuntary / Unconscious Movement Safety Monitor */}
+      <div className={`space-y-1.5 pt-2 border-t border-slate-100 rounded-xl p-2.5 ${
+        isCriticalMotion ? 'bg-red-50 border border-red-300 animate-pulse' : 'bg-slate-50'
+      }`}>
+        <div className="flex justify-between items-center text-xs">
+          <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+            <ShieldAlert className={`w-3.5 h-3.5 ${isCriticalMotion ? 'text-red-600' : 'text-emerald-600'}`} />
+            Unconscious Motion Monitor
+          </span>
+          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${
+            isCriticalMotion
+              ? 'bg-red-600 text-white'
+              : motionStatus === 'Active Movement'
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-emerald-100 text-emerald-700'
+          }`}>
+            {motionStatus}
+          </span>
+        </div>
+        <div className="relative w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+          <div
+            className={`h-full transition-all duration-150 ${
+              isCriticalMotion ? 'bg-red-600' : motionLevel >= 24 ? 'bg-amber-500' : 'bg-emerald-500'
+            }`}
+            style={{ width: `${motionLevel}%` }}
+          />
+        </div>
+        <div className="flex justify-between text-[10px] text-slate-400">
+          <span>Motion Level: {motionLevel.toFixed(0)}%</span>
+          <span>Auto Caregiver Alert on Sustained Agitation</span>
         </div>
       </div>
     </div>

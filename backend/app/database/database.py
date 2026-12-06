@@ -64,8 +64,8 @@ def init_db():
         short_blink_min_ms INTEGER NOT NULL DEFAULT 150,
         short_blink_max_ms INTEGER NOT NULL DEFAULT 650,
         medium_blink_min_ms INTEGER NOT NULL DEFAULT 700,
-        medium_blink_max_ms INTEGER NOT NULL DEFAULT 1800,
-        long_blink_min_ms INTEGER NOT NULL DEFAULT 2000,
+        medium_blink_max_ms INTEGER NOT NULL DEFAULT 2200,
+        long_blink_min_ms INTEGER NOT NULL DEFAULT 3000,
         debounce_ms INTEGER NOT NULL DEFAULT 400,
         speech_enabled INTEGER NOT NULL DEFAULT 1,
         speech_rate REAL NOT NULL DEFAULT 1.0,
@@ -75,9 +75,21 @@ def init_db():
         high_contrast_mode INTEGER NOT NULL DEFAULT 0,
         demo_mode INTEGER NOT NULL DEFAULT 0,
         menu_timeout_sec INTEGER NOT NULL DEFAULT 15,
+        motion_alert_enabled INTEGER NOT NULL DEFAULT 1,
+        motion_threshold REAL NOT NULL DEFAULT 42.0,
         updated_at TEXT NOT NULL
     )
     """)
+
+    # Safe schema migrations for existing SQLite databases
+    for alter_sql in [
+        "ALTER TABLE settings ADD COLUMN motion_alert_enabled INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE settings ADD COLUMN motion_threshold REAL NOT NULL DEFAULT 42.0",
+    ]:
+        try:
+            cursor.execute(alter_sql)
+        except sqlite3.OperationalError:
+            pass
 
     # Check and initialize room state default
     cursor.execute("SELECT COUNT(*) as cnt FROM room_state WHERE id = 1")
@@ -98,11 +110,22 @@ def init_db():
             medium_blink_min_ms, medium_blink_max_ms, long_blink_min_ms,
             debounce_ms, speech_enabled, speech_rate, speech_volume,
             audio_alerts_enabled, emergency_escalation_timeout_sec,
-            high_contrast_mode, demo_mode, menu_timeout_sec, updated_at
+            high_contrast_mode, demo_mode, menu_timeout_sec,
+            motion_alert_enabled, motion_threshold, updated_at
         ) VALUES (
-            1, 0.22, 150, 650, 700, 1800, 2000, 400, 1, 1.0, 1.0, 1, 60, 0, 0, 15, ?
+            1, 0.22, 150, 650, 700, 2200, 3000, 400, 1, 1.0, 1.0, 1, 60, 0, 0, 15, 1, 42.0, ?
         )
         """, (now,))
+    else:
+        # Upgrade default timing bounds to match Short / Medium / Long (3s) control logic
+        cursor.execute("""
+        UPDATE settings
+        SET medium_blink_max_ms = 2200, long_blink_min_ms = 3000
+        WHERE id = 1 AND (
+            (medium_blink_max_ms = 1800 AND long_blink_min_ms = 2000)
+            OR (medium_blink_max_ms = 1400 AND long_blink_min_ms = 2300)
+        )
+        """)
 
     conn.commit()
     conn.close()

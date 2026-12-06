@@ -4,13 +4,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Home,
   ShieldCheck,
   Activity,
   ArrowRight,
-  Flame,
-  Lightbulb,
-  Wind,
   Sparkles,
   Inbox
 } from 'lucide-react';
@@ -19,14 +15,18 @@ import { api } from '../services/api';
 
 interface DashboardPageProps {
   onStartAssistant: () => void;
+  onStartStandbyWatch: () => void;
   onNavigateTab: (tab: string) => void;
   isCameraActive: boolean;
+  isStandby: boolean;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   onStartAssistant,
+  onStartStandbyWatch,
   onNavigateTab,
   isCameraActive,
+  isStandby,
 }) => {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,19 +61,37 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             Single-Click Assistant
           </h1>
           <p className="text-sky-100 text-sm max-w-xl leading-relaxed">
-            Hands-free assistive communication and virtual smart room control for paralyzed patients,
-            driven by real-time webcam eye-blink gestures.
+            Hands-free assistive communication and caregiver alert system for paralyzed patients,
+            driven by real-time webcam eye-blink gestures and involuntary movement monitoring.
           </p>
         </div>
 
-        <button
-          onClick={onStartAssistant}
-          className="z-10 bg-white text-brand-700 hover:bg-sky-50 font-bold px-6 py-3.5 rounded-xl text-sm transition shadow-lg flex items-center space-x-2 flex-shrink-0 group hover:scale-[1.02]"
-        >
-          <Eye className="w-5 h-5 text-brand-600 group-hover:scale-110 transition-transform" />
-          <span>Start Eye-Blink Assistant</span>
-          <ArrowRight className="w-4 h-4 ml-1" />
-        </button>
+        <div className="z-10 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-shrink-0">
+          <button
+            onClick={onStartStandbyWatch}
+            className={`font-bold px-4 py-3.5 rounded-xl text-xs transition shadow flex items-center justify-center space-x-2 border ${
+              isCameraActive && isStandby
+                ? 'bg-emerald-500/25 border-emerald-300 text-white'
+                : 'bg-white/15 border-white/30 text-white hover:bg-white/25'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 text-amber-300" />
+            <span>
+              {isCameraActive && isStandby
+                ? 'Standby Active: Double-Blink to Start'
+                : 'Enable Self-Start Watch (Double-Blink)'}
+            </span>
+          </button>
+
+          <button
+            onClick={onStartAssistant}
+            className="bg-white text-brand-700 hover:bg-sky-50 font-bold px-6 py-3.5 rounded-xl text-sm transition shadow-lg flex items-center justify-center space-x-2 group hover:scale-[1.02]"
+          >
+            <Eye className="w-5 h-5 text-brand-600 group-hover:scale-110 transition-transform" />
+            <span>Start Eye-Blink Assistant</span>
+            <ArrowRight className="w-4 h-4 ml-1" />
+          </button>
+        </div>
 
         {/* Ambient background graphic */}
         <div className="absolute right-0 top-0 bottom-0 w-80 bg-gradient-to-l from-white/10 to-transparent pointer-events-none" />
@@ -149,64 +167,45 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </div>
 
-      {/* Two Column Layout: Smart Room Quick Preview & Recent Activity */}
+      {/* Two Column Layout: Core Blink Controls Guide & Recent Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Smart Room Quick Widget */}
+        {/* Patient Blink Control Guide Card */}
         <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-              <Home className="w-4 h-4 text-brand-600" />
-              Smart Room Status
+              <ShieldCheck className="w-4 h-4 text-brand-600" />
+              Eye-Blink Control Guide
             </h2>
             <button
-              onClick={() => onNavigateTab('smart-room')}
+              onClick={() => onNavigateTab('assistant')}
               className="text-xs font-semibold text-brand-600 hover:text-brand-700"
             >
-              Control Panel →
+              Open Menu →
             </button>
           </div>
 
-          <div className="space-y-3">
-            {/* Light Widget */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${stats?.room_light_on ? 'bg-amber-100 text-amber-600' : 'bg-slate-200 text-slate-500'}`}>
-                  <Lightbulb className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-800">Simulated Light</p>
-                  <p className="text-[11px] text-slate-400">
-                    {stats?.room_light_on ? 'Light is turned ON' : 'Light is turned OFF'}
-                  </p>
-                </div>
-              </div>
-              <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${stats?.room_light_on ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-600'}`}>
-                {stats?.room_light_on ? 'ON' : 'OFF'}
-              </span>
+          <div className="space-y-2.5 text-xs">
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between">
+              <span className="font-bold text-amber-800">Double Blink</span>
+              <span className="text-amber-700">Self-start assistant</span>
             </div>
-
-            {/* Fan Widget */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${(stats?.room_fan_speed ?? 0) > 0 ? 'bg-sky-100 text-sky-600' : 'bg-slate-200 text-slate-500'}`}>
-                  <Wind className={`w-5 h-5 ${(stats?.room_fan_speed ?? 0) > 0 ? 'animate-spin-normal' : ''}`} />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-800">Simulated Fan</p>
-                  <p className="text-[11px] text-slate-400">
-                    {(stats?.room_fan_speed ?? 0) > 0 ? `Speed level ${stats?.room_fan_speed} of 5` : 'Fan is turned OFF'}
-                  </p>
-                </div>
-              </div>
-              <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${(stats?.room_fan_speed ?? 0) > 0 ? 'bg-sky-100 text-sky-800' : 'bg-slate-200 text-slate-600'}`}>
-                {(stats?.room_fan_speed ?? 0) > 0 ? `Level ${stats?.room_fan_speed}` : 'OFF'}
-              </span>
+            <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-between">
+              <span className="font-bold text-sky-800">Short Blink</span>
+              <span className="text-sky-700">Move to next item</span>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+              <span className="font-bold text-emerald-800">Medium Blink</span>
+              <span className="text-emerald-700">Select the item</span>
+            </div>
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between">
+              <span className="font-bold text-rose-800">Long Blink (3s)</span>
+              <span className="text-rose-700">Go back / cancel</span>
             </div>
           </div>
 
-          <div className="p-3 bg-amber-50/70 border border-amber-200/60 rounded-xl text-[11px] text-amber-800">
-            <p className="font-semibold">Notice:</p>
-            <p>SIMULATION MODE — NO PHYSICAL DEVICES CONNECTED. Controls reflect virtual room state.</p>
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600">
+            <p className="font-semibold text-slate-800">Last Action:</p>
+            <p className="truncate mt-0.5">{stats?.last_detected_action || 'Waiting for blink input'}</p>
           </div>
         </div>
 

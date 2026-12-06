@@ -163,5 +163,29 @@ export const api = {
   async getMenu(): Promise<MenuState> {
     const res = await fetch(`${API_BASE}/vision/menu`);
     return handleResponse<MenuState>(res);
+  },
+
+  async setStandbyMode(standby: boolean): Promise<{ standby_mode: boolean; menu_state: MenuState }> {
+    const res = await fetch(`${API_BASE}/vision/standby`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ standby })
+    });
+    return handleResponse(res);
+  },
+
+  async getVisionStatus(): Promise<{
+    engine: string;
+    model_loaded: boolean;
+    ear_threshold: number;
+    blink_count: number;
+    last_gesture?: string | null;
+    fsm_state: string;
+    standby_mode: boolean;
+    motion_monitoring_enabled: boolean;
+    motion_threshold: number;
+  }> {
+    const res = await fetch(`${API_BASE}/vision/status`);
+    return handleResponse(res);
   }
 };

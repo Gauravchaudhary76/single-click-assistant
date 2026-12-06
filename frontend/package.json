@@ -1,7 +1,9 @@
 {
-  "name": "frontend",
+  "name": "single-click-assistant-frontend",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Eye-Blink Controlled Assistive System - Dept. of ECE, NIT Manipur",
+  "author": "Gaurav Kumar Chaudhary, Rahul Deb, Dilkhush Raj (NIT Manipur ECE)",
   "type": "module",
   "scripts": {
     "dev": "vite",
