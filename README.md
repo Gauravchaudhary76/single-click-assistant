@@ -1,6 +1,15 @@
 # Single-Click Assistant for Paralyzed Patients
 ### An Eye-Blink Controlled Assistive Communication & Caregiver Safety System (Software-Only Prototype)
 
+![Release](https://img.shields.io/github/v/release/Gauravchaudhary76/single-click-assistant?label=Release&color=blue)
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688.svg)
+![React](https://img.shields.io/badge/React-19-61DAFB.svg)
+![MediaPipe](https://img.shields.io/badge/MediaPipe-FaceLandmarker-orange.svg)
+![OpenCV](https://img.shields.io/badge/OpenCV-Computer_Vision-5C3EE8.svg)
+
+**[Download v1.0.0 Release](https://github.com/Gauravchaudhary76/single-click-assistant/releases/tag/v1.0.0)** · **[Overview](#1-project-overview)** · **[Architecture](#2-system-architecture--control-logic)** · **[Setup](#4-installation--startup-instructions)**
+
 > **Project Group:** NIT Manipur ECE B.Tech Team (2026-27)  
 > **Department:** Department of Electronics and Communication Engineering, National Institute of Technology, Manipur  
 > **Team Members:** Gaurav Kumar Chaudhary (23105026), Rahul Deb (23105031), Dilkhush Raj (23105008)  
